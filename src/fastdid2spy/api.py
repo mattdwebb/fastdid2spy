@@ -13,7 +13,8 @@ from ._fe import FEAbsorber, ConvergenceError
 class Design(InferenceMixin):
     kind = "did2s"
 
-    def __init__(self, data, *, outcome, cluster, time, assignment, covariates=(), weights=None):
+    def __init__(self, data, *, outcome, cluster, time, assignment, covariates=(), weights=None, _moment_provider=None):
+        self._moment_provider = _moment_provider
         self.outcome, self.cluster, self.time = outcome, cluster, time
         self.covariates = list(covariates)
         self.weight_name = weights
@@ -36,6 +37,14 @@ class Design(InferenceMixin):
         self._compile()
 
     def _compile(self):
+        key = (self.y,self.x,self.w,self._rowstate,self._rowtime,self.times,self.states)
+        provider = self._moment_provider
+        cached = provider.get(key) if provider is not None else None
+        if cached is not None:
+            self.counts,self.ysum,self.zsum,self.zy,self.zz = cached
+            self._cell = self._rowstate*len(self.times)+self._rowtime
+            self._cache = None
+            return
         G, T = len(self.states), len(self.times)
         self._cell = self._rowstate*T + self._rowtime
         p = T-1+self.x.shape[1]; C = G*T
@@ -50,6 +59,8 @@ class Design(InferenceMixin):
         for j in range(p):
             for k in range(p): self.zz[:,:,j,k] = sums(self.w*q[:,j]*q[:,k])
         self._cache = None
+        if provider is not None:
+            provider.put(key,(self.counts,self.ysum,self.zsum,self.zy,self.zz))
 
     def _blocks(self, a):
         key = tuple(a)
